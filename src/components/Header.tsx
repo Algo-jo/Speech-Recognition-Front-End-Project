@@ -29,7 +29,7 @@ export const Header: React.FC<HeaderProps> = ({ onNavigateHome }) => {
             </svg>
           </div>
           <span className="font-extrabold text-xl sm:text-2xl text-white tracking-tight group-hover:text-white/90">
-            Pronounce<span className="text-[#ffc800]">AI</span>
+            Pitch<span className="text-[#ffc800]">Perfect</span>
           </span>
         </button>
       </div>

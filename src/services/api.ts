@@ -61,15 +61,43 @@ export async function assessPronunciationApi(
   );
 
   if (matchedPreset) {
-    const correctWords = matchedPreset.words.filter((w) => w.status === 'correct').length;
-    const incorrectWords = matchedPreset.words.length - correctWords;
+    const spokenTokens = req.transcript
+      .toLowerCase()
+      .replace(/[^a-z\s']/g, '')
+      .split(/\s+/)
+      .filter(Boolean);
+
+    const evaluatedWords: WordAnalysis[] = matchedPreset.words.map((w) => {
+      const targetClean = w.cleanWord.toLowerCase();
+      const wasSpoken = spokenTokens.includes(targetClean);
+
+      if (!wasSpoken) {
+        return {
+          ...w,
+          score: 0,
+          status: 'incorrect',
+          feedback: 'Word was not detected in your speech input.',
+        };
+      }
+      return w;
+    });
+
+    const correctWords = evaluatedWords.filter((w) => w.status === 'correct').length;
+    const incorrectWords = evaluatedWords.length - correctWords;
+    const computedScore =
+      spokenTokens.length === 0
+        ? 0
+        : Math.round(
+            evaluatedWords.reduce((sum, w) => sum + w.score, 0) /
+              (evaluatedWords.length || 1)
+          );
 
     return {
-      overallScore: matchedPreset.overallScore,
+      overallScore: computedScore,
       correctWordCount: correctWords,
       incorrectWordCount: incorrectWords,
       assessmentSummary: matchedPreset.aiSummary,
-      words: matchedPreset.words,
+      words: evaluatedWords,
       isMockFallback: true,
     };
   }

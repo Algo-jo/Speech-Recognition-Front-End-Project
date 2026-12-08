@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Header } from './components/Header';
+import { MicrophonePermissionPage } from './components/MicrophonePermissionPage';
 import { SentenceOptionPage } from './components/SentenceOptionPage';
 import { PracticeSection } from './components/PracticeSection';
 import { ResultSection } from './components/ResultSection';
@@ -10,7 +11,7 @@ import { assessPronunciationApi } from './services/api';
 export default function App() {
   const [sentences, setSentences] = useState<PracticeSentence[]>(PRACTICE_SENTENCES);
   const [currentSentenceIndex, setCurrentSentenceIndex] = useState(0);
-  const [currentView, setCurrentView] = useState<'sentences' | 'practice' | 'results'>('sentences');
+  const [currentView, setCurrentView] = useState<'permission' | 'sentences' | 'practice' | 'results'>('permission');
   const [recordingState, setRecordingState] = useState<RecordingState>('idle');
   const [transcript, setTranscript] = useState<string>('');
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null);
@@ -24,7 +25,6 @@ export default function App() {
   const audioChunksRef = useRef<Blob[]>([]);
   const recognitionRef = useRef<any>(null);
   const recordingTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const progressiveStreamingRef = useRef<NodeJS.Timeout | null>(null);
 
   // Clean up object URLs and active timers
   useEffect(() => {
@@ -33,12 +33,28 @@ export default function App() {
         URL.revokeObjectURL(audioBlobUrl);
       }
       if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
-      if (progressiveStreamingRef.current) clearInterval(progressiveStreamingRef.current);
     };
   }, [audioBlobUrl]);
 
   // Start recording
   const handleStartRecording = async () => {
+    if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+
     setTranscript('');
     if (audioBlobUrl) {
       URL.revokeObjectURL(audioBlobUrl);
@@ -48,10 +64,9 @@ export default function App() {
     setRecordedDuration(0);
     setRecordingState('recording');
 
-    // 1. Web SpeechRecognition API for live streaming transcript
+    // 1. Web SpeechRecognition API for real live speech-to-text transcript (no dummy data)
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    let recognitionStarted = false;
 
     if (SpeechRecognition) {
       try {
@@ -61,24 +76,25 @@ export default function App() {
         recognition.lang = 'en-US';
 
         recognition.onresult = (event: any) => {
-          let currentTrans = '';
+          const parts: string[] = [];
           for (let i = 0; i < event.results.length; i++) {
-            currentTrans += event.results[i][0].transcript;
+            const piece = event.results[i]?.[0]?.transcript?.trim();
+            if (piece) {
+              parts.push(piece);
+            }
           }
-          if (currentTrans) {
-            setTranscript(currentTrans.trim());
-          }
+          const realTranscript = parts.join(' ').trim();
+          setTranscript(realTranscript);
         };
 
         recognition.onerror = () => {
-          // Graceful fallback to streaming simulator
+          // Do not inject dummy transcript on recognition errors
         };
 
         recognition.start();
         recognitionRef.current = recognition;
-        recognitionStarted = true;
       } catch {
-        recognitionStarted = false;
+        // SpeechRecognition unavailable; leave transcript empty until real input
       }
     }
 
@@ -108,26 +124,9 @@ export default function App() {
         mediaRecorder.start();
         mediaRecorderRef.current = mediaRecorder;
       } catch {
-        // Microphone access denied or running in sandbox; fallback is active
+        // Microphone access denied or unavailable
       }
     }
-
-    // 3. Progressive real-time transcript streaming helper (ensures smooth real-time partial transcript feedback)
-    const targetWords = currentSentence.text.replace(/[.,]/g, '').split(' ');
-    let wordIdx = 0;
-
-    progressiveStreamingRef.current = setInterval(() => {
-      if (wordIdx < targetWords.length) {
-        setTranscript((prev) => {
-          if (prev.length > 5 && recognitionStarted) {
-            return prev;
-          }
-          const nextWord = targetWords[wordIdx];
-          wordIdx++;
-          return prev ? `${prev} ${nextWord}` : nextWord;
-        });
-      }
-    }, 700);
 
     // Track recorded seconds
     const startTime = Date.now();
@@ -139,7 +138,6 @@ export default function App() {
   // Stop recording
   const handleStopRecording = () => {
     if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
-    if (progressiveStreamingRef.current) clearInterval(progressiveStreamingRef.current);
 
     if (recognitionRef.current) {
       try {
@@ -158,18 +156,12 @@ export default function App() {
       }
     }
 
-    // If transcript is empty, supply sentence text
-    if (!transcript) {
-      setTranscript(currentSentence.text);
-    }
-
     setRecordingState('recorded');
   };
 
   // Reset / Retry session (resets state cleanly without page reload)
   const handleRetry = () => {
     if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
-    if (progressiveStreamingRef.current) clearInterval(progressiveStreamingRef.current);
 
     if (recognitionRef.current) {
       try {
@@ -207,8 +199,7 @@ export default function App() {
 
     setRecordingState('analyzing');
 
-    const finalTranscript = transcript || currentSentence.text;
-    setTranscript(finalTranscript);
+    const finalTranscript = transcript.trim();
 
     // Call API integration service
     const assessment = await assessPronunciationApi({
@@ -216,7 +207,7 @@ export default function App() {
       targetText: currentSentence.text,
       transcript: finalTranscript,
       audioBlob: audioBlobRef.current,
-      durationSeconds: recordedDuration || 3,
+      durationSeconds: recordedDuration,
     });
 
     // Update current sentence with any dynamic assessment attributes
@@ -257,7 +248,13 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleAllowMicrophone = () => {
+    setCurrentView('sentences');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleNavigateHome = () => {
+    if (currentView === 'permission') return;
     handleRetry();
     setCurrentView('sentences');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -270,6 +267,10 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 w-full px-6 sm:px-8">
+        {currentView === 'permission' && (
+          <MicrophonePermissionPage onAllow={handleAllowMicrophone} />
+        )}
+
         {currentView === 'sentences' && (
           <SentenceOptionPage
             sentences={sentences}

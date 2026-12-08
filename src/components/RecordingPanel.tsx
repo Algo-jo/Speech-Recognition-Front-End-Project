@@ -68,14 +68,18 @@ export const RecordingPanel: React.FC<RecordingPanelProps> = ({
                 window.AudioContext ||
                 (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
               const ctx = new AudioCtx();
+              if (ctx.state === 'suspended') {
+                ctx.resume().catch(() => {});
+              }
               audioContextRef.current = ctx;
               const source = ctx.createMediaStreamSource(stream);
               const analyser = ctx.createAnalyser();
               analyser.fftSize = 256;
+              analyser.smoothingTimeConstant = 0.6;
               source.connect(analyser);
               analyserRef.current = analyser;
             } catch {
-              // fallback
+              analyserRef.current = null;
             }
           })
           .catch(() => {
@@ -146,34 +150,50 @@ export const RecordingPanel: React.FC<RecordingPanelProps> = ({
   // Dual Canvas animation render loop
   useEffect(() => {
     let phase = 0;
-    const dataArray = new Uint8Array(128);
+    const freqData = new Uint8Array(128);
+    const timeData = new Uint8Array(256);
 
     const render = () => {
       const isRecording = recordingState === 'recording';
 
-      // Determine voice activity
+      // Validasi ketat: gelombang suara HANYA bergerak jika ada suara inputan nyata masuk dari mikrofon
       let hasVoiceInput = false;
       let volume = 0;
 
-      if (isRecording) {
-        if (analyserRef.current) {
-          analyserRef.current.getByteFrequencyData(dataArray);
-          let sum = 0;
-          for (let i = 0; i < dataArray.length; i++) {
-            sum += dataArray[i];
-          }
-          const avg = sum / dataArray.length;
-          if (avg > 12) {
-            hasVoiceInput = true;
-            volume = Math.min(1, avg / 55);
-          }
-        } else {
-          // Simulation fallback: pulses rhythmically as voice input
-          const simTime = (Date.now() / 600) % 3;
-          if (simTime > 0.8) {
-            hasVoiceInput = true;
-            volume = 0.75;
-          }
+      const hasLiveMicTrack = Boolean(
+        mediaStreamRef.current &&
+          mediaStreamRef.current
+            .getAudioTracks()
+            .some((track) => track.readyState === 'live' && track.enabled && !track.muted)
+      );
+
+      if (
+        isRecording &&
+        hasLiveMicTrack &&
+        analyserRef.current &&
+        audioContextRef.current?.state === 'running'
+      ) {
+        analyserRef.current.getByteTimeDomainData(timeData);
+        let sumSquares = 0;
+        for (let i = 0; i < timeData.length; i++) {
+          const normalized = (timeData[i] - 128) / 128;
+          sumSquares += normalized * normalized;
+        }
+        const rms = Math.sqrt(sumSquares / timeData.length);
+
+        analyserRef.current.getByteFrequencyData(freqData);
+        // Fokus pada rentang frekuensi suara manusia (bin 1..48)
+        let voiceSum = 0;
+        const voiceBins = Math.min(48, freqData.length);
+        for (let i = 1; i < voiceBins; i++) {
+          voiceSum += freqData[i];
+        }
+        const voiceAvg = voiceSum / (voiceBins - 1);
+
+        // Ambang batas agar tidak bergerak saat diam / noise lantai mikrofon
+        if (rms > 0.018 && voiceAvg > 10) {
+          hasVoiceInput = true;
+          volume = Math.min(1, Math.max(rms * 6, voiceAvg / 60));
         }
       }
 

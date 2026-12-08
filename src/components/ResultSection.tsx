@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Volume2, RotateCcw, Sparkles, BookOpen } from 'lucide-react';
+import { Volume2, RotateCcw, BookOpen } from 'lucide-react';
 import { PracticeSentence, WordAnalysis as WordAnalysisType } from '../types';
 import { speakText } from '../utils/audio';
 
@@ -74,18 +74,7 @@ export const ResultSection: React.FC<ResultSectionProps> = ({
         </div>
       </div>
 
-      {/* 3. Feedback (Bawahnya Baru Feedback, Spaced Out, Tanpa Box Background) */}
-      <div className="w-full max-w-2xl px-4 flex flex-col items-center justify-center text-center my-2 sm:my-3">
-        <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#ffc800] mb-3">
-          <Sparkles className="w-4 h-4 text-[#ffc800]" />
-          <span>Feedback</span>
-        </div>
-        <p className="text-lg sm:text-2xl font-bold text-white/95 leading-relaxed">
-          &ldquo;{sentence.aiSummary}&rdquo;
-        </p>
-      </div>
-
-      {/* 4. Word Breakdown Beserta Tips Pengucapan Per Karakter (Spaced Out, Tanpa Box Background) */}
+      {/* 3. Word Breakdown Beserta Tips Pengucapan Per Karakter (Spaced Out, Tanpa Box Background) */}
       <div className="w-full max-w-3xl flex flex-col items-center gap-7 sm:gap-9 px-4 my-3 sm:my-4">
         {/* Word Breakdown Title & Legend */}
         <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-3 border-b border-[#202f36] pb-3.5">
@@ -156,12 +145,12 @@ export const ResultSection: React.FC<ResultSectionProps> = ({
             </button>
           </div>
 
-          {/* Character / Phoneme Pronunciation Tips Grid */}
-          <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-4 text-left">
+          {/* Character / Phoneme Pronunciation Tips Grid (Centered when single item) */}
+          <div className="w-full flex flex-wrap items-stretch justify-center gap-4 text-left">
             {selectedWord.phonemes.map((phoneme, idx) => (
               <div
                 key={idx}
-                className="p-4 sm:p-5 rounded-2xl border-2 border-[#2b3a42] bg-[#18272e]/60 flex flex-col justify-between shadow-sm"
+                className="w-full sm:w-[calc(50%-0.5rem)] p-4 sm:p-5 rounded-2xl border-2 border-[#2b3a42] bg-[#18272e]/60 flex flex-col justify-between shadow-sm"
               >
                 <div>
                   <div className="mb-2 flex items-center justify-between">
